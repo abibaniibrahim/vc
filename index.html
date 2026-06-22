@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Video Call Elite</title>
+<style>
+    * { margin:0; padding:0; box-sizing:border-box; font-family:sans-serif; }
+    body { background:#000; height:100vh; overflow:hidden; }
+    #status { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); color:#0f0; padding:8px 15px; border-radius:20px; font-size:12px; z-index:999; border:1px solid #0f0; }
+    video { width:100%; height:100%; object-fit:cover; background:#111; }
+    #local { position:fixed; bottom:100px; right:20px; width:100px; height:150px; border-radius:10px; border:2px solid #fff; z-index:998; }
+    #controls { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); display:flex; gap:10px; z-index:999; }
+    .btn { width:60px; height:60px; border:none; border-radius:50%; font-size:24px; cursor:pointer; box-shadow:0 4px 10px rgba(0,0,0,0.5); }
+</style>
+</head>
+<body>
+
+<div id="status">Menginisialisasi...</div>
+<video id="remote" autoplay playsinline></video>
+<video id="local" autoplay muted playsinline></video>
+
+<div id="controls">
+    <button id="shareBtn" class="btn">📞</button>
+    <button id="flipBtn" class="btn">🔄</button>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<script>
+    const statusBox = document.getElementById("status");
+    // Konfigurasi "Kebal" dengan banyak jalur (Multi-ICE & TURN)
+    const peer = new Peer(undefined, {
+        config: {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' },
+                { urls: 'stun:stun3.l.google.com:19302' },
+                { urls: 'stun:stun4.l.google.com:19302' },
+                { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }
+            ],
+            iceTransportPolicy: 'all'
+        }
+    });
+
+    let myStream, currentCall, currentFacingMode = "user";
+
+    async function startCamera(mode) {
+        if (myStream) myStream.getTracks().forEach(t => t.stop());
+        try {
+            myStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode }, audio: true });
+            document.getElementById("local").srcObject = myStream;
+            statusBox.innerHTML = "🟢 Siap";
+        } catch (e) { statusBox.innerHTML = "❌ Izin Kamera Gagal"; }
+    }
+
+    peer.on("open", (id) => {
+        statusBox.innerHTML = "ID: " + id;
+        const target = new URLSearchParams(location.search).get("call");
+        if (target) setTimeout(() => connectToPeer(target), 2000);
+    });
+
+    peer.on("call", (call) => {
+        call.answer(myStream);
+        setupCall(call);
+    });
+
+    function connectToPeer(id) {
+        setupCall(peer.call(id, myStream));
+    }
+
+    function setupCall(call) {
+        currentCall = call;
+        call.on("stream", (s) => {
+            document.getElementById("remote").srcObject = s;
+            statusBox.innerHTML = "🟢 Terhubung";
+        });
+        call.on("error", () => statusBox.innerHTML = "⚠️ Koneksi Terganggu");
+    }
+
+    document.getElementById("shareBtn").onclick = () => {
+        navigator.clipboard.writeText(location.origin + location.pathname + "?call=" + peer.id);
+        alert("Link disalin, kirim ke teman!");
+    };
+
+    document.getElementById("flipBtn").onclick = async () => {
+        currentFacingMode = currentFacingMode === "user" ? "environment" : "user";
+        await startCamera(currentFacingMode);
+        if (currentCall) {
+            const videoTrack = myStream.getVideoTracks()[0];
+            currentCall.peerConnection.getSenders()[0].replaceTrack(videoTrack);
+        }
+    };
+
+    startCamera(currentFacingMode);
+</script>
+</body>
+</html>

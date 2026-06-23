@@ -1,27 +1,33 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Pro Stealth Call</title>
-<style>
-    body { background:#000; color:#fff; margin:0; overflow:hidden; font-family:sans-serif; }
-    #remote { width:100vw; height:100vh; object-fit:cover; }
-    #local { position:fixed; bottom:100px; right:20px; width:100px; height:150px; border:2px solid #fff; border-radius:10px; z-index:10; }
-    #status { position:fixed; top:20px; left:20px; background:rgba(0,0,0,0.6); padding:10px; border-radius:10px; font-size:12px; z-index:20; }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bani Ibrahim - Stealth Call</title>
+    <style>
+        body { margin:0; background:#050505; color:#fff; font-family:sans-serif; overflow:hidden; }
+        #remote { width:100vw; height:100vh; object-fit:cover; background:#000; }
+        #local { position:fixed; bottom:20px; right:20px; width:120px; height:180px; border:2px solid #fff; border-radius:12px; z-index:10; }
+        #panel { position:fixed; top:20px; left:20px; z-index:20; background:rgba(0,0,0,0.7); padding:15px; border-radius:12px; border:1px solid #333; cursor:pointer; }
+    </style>
 </head>
 <body>
 
-<div id="status">Menginisialisasi Jalur Rahasia...</div>
+<div id="panel" onclick="salinLink()">
+    <div id="status">Status: Mempersiapkan Jalur...</div>
+    <div id="idDisplay" style="font-size:10px; color:#aaa; margin-top:5px;"></div>
+</div>
+
 <video id="remote" autoplay playsinline></video>
 <video id="local" autoplay muted playsinline></video>
 
 <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script>
     const statusBox = document.getElementById("status");
-    
-    // Konfigurasi "Stealth": Menggunakan port 443 (HTTPS) agar tidak diblokir
+    const idBox = document.getElementById("idDisplay");
+    let myId = "";
+
+    // Konfigurasi Stealth: Memaksa via Relay (TURN) di port 443 (HTTPS)
     const peer = new Peer(undefined, {
         host: '0.peerjs.com',
         port: 443,
@@ -29,36 +35,57 @@
         config: {
             iceServers: [
                 { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' },
-                { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }
+                { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
             ],
-            // Memaksa ICE Transport agar lewat relay jika jalur langsung diblokir
-            iceTransportPolicy: 'relay' 
+            iceTransportPolicy: 'relay'
         }
     });
 
-    let myStream;
-    async function start() {
-        myStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        document.getElementById("local").srcObject = myStream;
-        statusBox.innerHTML = "Jalur Siap!";
+    async function startCamera() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
+            document.getElementById('local').srcObject = stream;
+            return stream;
+        } catch (err) {
+            statusBox.innerText = "Error: Izin Kamera Diblokir";
+        }
     }
 
-    peer.on('call', call => {
-        call.answer(myStream);
-        call.on('stream', s => document.getElementById("remote").srcObject = s);
+    peer.on('open', (id) => {
+        myId = id;
+        statusBox.innerText = "Status: Online (Siap)";
+        idBox.innerText = "Klik untuk salin ID";
+        
+        const params = new URLSearchParams(window.location.search);
+        if (params.has('call')) {
+            connectTo(params.get('call'));
+        }
     });
 
-    peer.on('open', id => statusBox.innerHTML = "ID: " + id);
-    
-    // Pemicu otomatis untuk mencoba koneksi ulang setiap 3 detik jika gagal
-    setInterval(() => {
-        if (!peer.disconnected && !peer.destroyed) return;
-        statusBox.innerHTML = "Jalur Terputus, Mencoba Menyambung Ulang...";
-        peer.reconnect();
-    }, 3000);
+    async function connectTo(peerId) {
+        statusBox.innerText = "Status: Menghubungkan...";
+        const stream = await startCamera();
+        const call = peer.call(peerId, stream);
+        call.on('stream', (remoteStream) => {
+            document.getElementById('remote').srcObject = remoteStream;
+            statusBox.innerText = "Status: Terhubung";
+        });
+    }
 
-    start();
+    peer.on('call', async (call) => {
+        const stream = await startCamera();
+        call.answer(stream);
+        call.on('stream', (remoteStream) => {
+            document.getElementById('remote').srcObject = remoteStream;
+            statusBox.innerText = "Status: Terhubung";
+        });
+    });
+
+    function salinLink() {
+        const url = window.location.origin + window.location.pathname + "?call=" + myId;
+        navigator.clipboard.writeText(url);
+        alert("Link Panggilan Disalin: " + url);
+    }
 </script>
 </body>
 </html>
